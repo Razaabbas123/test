@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Karachi Weather Station - University Project</title>
+    
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Segoe+UI:wght@400;600&display=swap" rel="stylesheet">
+
+    <style>
+        /* CSS Variables - I set these up to keep colors consistent */
+        :root {
+            --my-bg-color: #0d1117;
+            --card-bg: #161b22;
+            --main-accent: #58a6ff;
+            --border-color: #30363d;
+            --white-text: #c9d1d9;
+        }
+
+        body {
+            background-color: var(--my-bg-color);
+            color: var(--white-text);
+            font-family: 'Segoe UI', Arial, sans-serif;
+            margin: 0;
+            padding: 40px;
+        }
+
+        /* The big box holding everything together */
+        .the-main-container {
+            max-width: 1000px;
+            margin: 0 auto;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        /* Top part for the user to type in a city */
+        .search-area-box {
+            background: var(--card-bg);
+            padding: 25px;
+            border-radius: 12px;
+            border: 1px solid var(--border-color);
+            display: flex;
+            gap: 10px;
+        }
+
+        .search-area-box input {
+            flex: 2;
+            padding: 12px;
+            border-radius: 6px;
+            border: 1px solid var(--border-color);
+            background: #0d1117;
+            color: white;
+        }
+
+        .search-area-box button {
+            flex: 1;
+            background: var(--main-accent);
+            color: #0d1117;
+            font-weight: bold;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+        }
+
+        /* The two-column layout for the actual data */
+        .data-display-grid {
+            display: grid;
+            grid-template-columns: 1fr 2fr;
+            gap: 20px;
+        }
+
+        /* Left side: Current conditions */
+        .weather-info-sidebar {
+            background: var(--card-bg);
+            padding: 30px;
+            border-radius: 12px;
+            border: 1px solid var(--border-color);
+            text-align: center;
+        }
+
+        .big-temperature-text {
+            font-size: 72px;
+            margin: 15px 0;
+            color: var(--main-accent);
+        }
+
+        /* Right side: The graph */
+        .graph-analysis-area {
+            background: var(--card-bg);
+            padding: 30px;
+            border-radius: 12px;
+            border: 1px solid var(--border-color);
+        }
+
+        .chart-container-style {
+            height: 300px;
+            margin-top: 20px;
+        }
+
+        /* Extra info section at the bottom for complexity */
+        .project-details-footer {
+            background: rgba(88, 166, 255, 0.05);
+            padding: 15px;
+            border-radius: 8px;
+            font-size: 13px;
+            color: #8b949e;
+        }
+
+        @media (max-width: 800px) {
+            .data-display-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="the-main-container">
+        
+        <div class="search-area-box">
+            <input type="text" id="citySearchInput" placeholder="Enter city (e.g. Islamabad, Lahore)">
+            <button onclick="getWeatherDataNow()">Search Weather</button>
+        </div>
+
+        <div class="data-display-grid">
+            <div class="weather-info-sidebar">
+                <h2 id="cityNameHeader">Karachi</h2>
+                <p id="todayDate" style="opacity: 0.6">--</p>
+                
+                <div class="big-temperature-text">
+                    <span id="currentDegrees">--</span>°
+                </div>
+                
+                <p id="weatherLabelDescription">Fetching local data...</p>
+
+                <div style="margin-top: 30px; display: flex; justify-content: space-around;">
+                    <div>
+                        <i data-lucide="wind"></i><br>
+                        <small>Wind Speed</small><br>
+                        <b id="windValue">--</b>
+                    </div>
+                    <div>
+                        <i data-lucide="droplet"></i><br>
+                        <small>Humidity</small><br>
+                        <b id="humidValue">--</b>
+                    </div>
+                </div>
+            </div>
+
+            <div class="graph-analysis-area">
+                <h3 style="margin: 0;">Hourly Temperature Trend</h3>
+                <div class="chart-container-style">
+                    <canvas id="myWeatherChart"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <div class="project-details-footer">
+            <strong>Project Log:</strong> 
+            Currently pulling meteorological data from Open-Meteo API using coordinate-based fetching. 
+            Default city set to <b>Karachi</b> for the initial load.
+        </div>
+    </div>
+
+    <script>
+        // Make sure icons show up
+        lucide.createIcons();
+
+        // This variable will hold our chart so we can update it later
+        let currentChart = null;
+
+        // The main function that runs the whole process
+        async function getWeatherDataNow() {
+            // Get what the user typed, or use Karachi if it's empty
+            const chosenCity = document.getElementById('citySearchInput').value || "Karachi";
+            
+            try {
+                // Step 1: Use OpenStreetMap's Nominatim to find the Latitude/Longitude
+                const geoResponse = await fetch(`https://nominatim.openstreetmap.org/search?q=${chosenCity}&format=json&limit=1`);
+                const geoArray = await geoResponse.json();
+
+                if (geoArray.length === 0) {
+                    alert("Sorry, I couldn't find that city on the map.");
+                    return;
+                }
+
+                const myLat = geoArray[0].lat;
+                const myLon = geoArray[0].lon;
+                const prettyName = geoArray[0].display_name.split(',')[0];
+
+                // Step 2: Now use those coords to get the real weather from Open-Meteo
+                const weatherRes = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${myLat}&longitude=${myLon}&current_weather=true&hourly=temperature_2m,relative_humidity_2m&timezone=auto`);
+                const weatherData = await weatherRes.json();
+
+                // Step 3: Run the function to put the data on the screen
+                updateTheUI(weatherData, prettyName);
+
+            } catch (error) {
+                console.log("Something went wrong with the fetch process:", error);
+            }
+        }
+
+        // This function handles all the document manipulation
+        function updateTheUI(allData, cityName) {
+            const now = allData.current_weather;
+            
+            // Updating the sidebar text
+            document.getElementById('cityNameHeader').innerText = cityName;
+            document.getElementById('currentDegrees').innerText = Math.round(now.temperature);
+            document.getElementById('windValue').innerText = now.windspeed + " km/h";
+            document.getElementById('humidValue').innerText = allData.hourly.relative_humidity_2m[0] + "%";
+            document.getElementById('todayDate').innerText = new Date().toDateString();
+            document.getElementById('weatherLabelDescription').innerText = "Atmospheric conditions are stable.";
+
+            // Updating the chart
+            const ctx = document.getElementById('myWeatherChart').getContext('2d');
+            
+            // We only want the next 24 hours of data
+            const labels = allData.hourly.time.slice(0, 24).map(timeStr => timeStr.split('T')[1]);
+            const temps = allData.hourly.temperature_2m.slice(0, 24);
+
+            // If a chart already exists, destroy it so we don't get overlapping tooltips
+            if (currentChart) {
+                currentChart.destroy();
+            }
+
+            currentChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Temperature (°C)',
+                        data: temps,
+                        borderColor: '#58a6ff',
+                        backgroundColor: 'rgba(88, 166, 255, 0.1)',
+                        fill: true,
+                        tension: 0.4
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        x: { grid: { display: false }, ticks: { color: '#8b949e' } },
+                        y: { grid: { color: '#30363d' }, ticks: { color: '#8b949e' } }
+                    },
+                    plugins: {
+                        legend: { display: false }
+                    }
+                }
+            });
+        }
+
+        // Run Karachi weather immediately when the page loads
+        window.onload = getWeatherDataNow;
+    </script>
+</body>
+</html>
